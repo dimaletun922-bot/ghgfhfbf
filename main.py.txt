@@ -1,0 +1,163 @@
+import tkinter as tk
+from tkinter import ttk, messagebox
+import random
+import string
+import json
+import os
+from datetime import datetime
+
+HISTORY_FILE = "password_history.json"
+MIN_LENGTH = 4
+MAX_LENGTH = 64
+
+class PasswordGeneratorApp:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Random Password Generator")
+        self.root.geometry("650x520")
+        self.root.resizable(False, False)
+        
+        self.history = []
+        self.load_history()
+        self.build_ui()
+        self.update_history_table()
+
+    def build_ui(self):
+        # --- Settings Frame ---
+        settings_frame = ttk.LabelFrame(self.root, text="Settings", padding=10)
+        settings_frame.pack(fill="x", padx=10, pady=10)
+
+        # Password Length
+        ttk.Label(settings_frame, text="Length:").grid(row=0, column=0, sticky="w", pady=5)
+        self.length_var = tk.IntVar(value=12)
+        self.length_scale = ttk.Scale(settings_frame, from_=MIN_LENGTH, to=MAX_LENGTH, 
+                                      variable=self.length_var, orient="horizontal", length=200)
+        self.length_scale.grid(row=0, column=1, padx=5, pady=5)
+        self.length_label = ttk.Label(settings_frame, text="12")
+        self.length_label.grid(row=0, column=2, sticky="w", padx=5)
+        self.length_scale.config(command=lambda v: self.length_label.config(text=f"{int(float(v))}"))
+
+        # Checkboxes
+        self.use_letters = tk.BooleanVar(value=True)
+        self.use_digits = tk.BooleanVar(value=True)
+        self.use_special = tk.BooleanVar()
+
+        ttk.Checkbutton(settings_frame, text="Letters (a-z, A-Z)", variable=self.use_letters).grid(row=1, column=0, columnspan=2, sticky="w", pady=2)
+        ttk.Checkbutton(settings_frame, text="Digits (0-9)", variable=self.use_digits).grid(row=2, column=0, columnspan=2, sticky="w", pady=2)
+        ttk.Checkbutton(settings_frame, text="Special Characters (!@#$...)", variable=self.use_special).grid(row=3, column=0, columnspan=2, sticky="w", pady=2)
+
+        # Generate Button
+        self.generate_btn = ttk.Button(settings_frame, text="?? Generate Password", command=self.generate_password)
+        self.generate_btn.grid(row=4, column=0, columnspan=3, pady=15, sticky="ew")
+
+        # Output Field
+        self.output_var = tk.StringVar()
+        self.output_entry = ttk.Entry(settings_frame, textvariable=self.output_var, font=("Consolas", 12), state="readonly")
+        self.output_entry.grid(row=5, column=0, columnspan=3, pady=5, sticky="ew", ipady=4)
+
+        # --- History Frame ---
+        history_frame = ttk.LabelFrame(self.root, text="Generation History", padding=10)
+        history_frame.pack(fill="both", expand=True, padx=10, pady=5)
+
+        columns = ("index", "password", "length", "options", "time")
+        self.tree = ttk.Treeview(history_frame, columns=columns, show="headings", height=8)
+        self.tree.heading("index", text="#")
+        self.tree.heading("password", text="Password")
+        self.tree.heading("length", text="Length")
+        self.tree.heading("options", text="Options")
+        self.tree.heading("time", text="Time")
+        
+        self.tree.column("index", width=30, anchor="center")
+        self.tree.column("password", width=150)
+        self.tree.column("length", width=50, anchor="center")
+        self.tree.column("options", width=180)
+        self.tree.column("time", width=140)
+
+        scrollbar = ttk.Scrollbar(history_frame, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=scrollbar.set)
+        self.tree.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+
+        # Clear History Button
+        clear_btn = ttk.Button(self.root, text="?? Clear History", command=self.clear_history)
+        clear_btn.pack(pady=5)
+
+    def validate_and_build_pool(self):
+        length = self.length_var.get()
+        if length < MIN_LENGTH or length > MAX_LENGTH:
+            messagebox.showerror("Input Error", f"Password length must be between {MIN_LENGTH} and {MAX_LENGTH}.")
+            return None, None
+
+        pool = ""
+        opts = []
+        if self.use_letters.get():
+            pool += string.ascii_letters
+            opts.append("Letters")
+        if self.use_digits.get():
+            pool += string.digits
+            opts.append("Digits")
+        if self.use_special.get():
+            pool += string.punctuation
+            opts.append("Special")
+
+        if not pool:
+            messagebox.showwarning("Warning", "Please select at least one character set!")
+            return None, None
+
+        return pool, opts
+
+    def generate_password(self):
+        pool, opts = self.validate_and_build_pool()
+        if pool is None:
+            return
+
+        length = self.length_var.get()
+        # Efficient generation using random.choices
+        password = "".join(random.choices(pool, k=length))
+
+        # Display and copy to clipboard
+        self.output_var.set(password)
+        self.root.clipboard_clear()
+        self.root.clipboard_append(password)
+
+        # Save to history
+        record = {
+            "password": password,
+            "length": length,
+            "options": ", ".join(opts),
+            "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        }
+        self.history.insert(0, record)
+        self.update_history_table()
+        self.save_history()
+
+        messagebox.showinfo("Success", "Password generated and copied to clipboard!")
+
+    def update_history_table(self):
+        for item in self.tree.get_children():
+            self.tree.delete(item)
+        for i, rec in enumerate(self.history, 1):
+            self.tree.insert("", "end", values=(i, rec["password"], rec["length"], rec["options"], rec["timestamp"]))
+
+    def save_history(self):
+        with open(HISTORY_FILE, "w", encoding="utf-8") as f:
+            json.dump(self.history, f, ensure_ascii=False, indent=2)
+
+    def load_history(self):
+        if os.path.exists(HISTORY_FILE):
+            try:
+                with open(HISTORY_FILE, "r", encoding="utf-8") as f:
+                    self.history = json.load(f)
+            except (json.JSONDecodeError, Exception):
+                self.history = []
+
+    def clear_history(self):
+        if messagebox.askyesno("Confirm", "Are you sure you want to clear the entire history?"):
+            self.history = []
+            self.update_history_table()
+            self.save_history()
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = PasswordGeneratorApp(root)
+    root.mainloop()
